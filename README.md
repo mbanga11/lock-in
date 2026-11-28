@@ -21,7 +21,7 @@ Day file:
   "energy": 7, "soreness": 4, "shoulder": 8,
   "food": [{"name": "Chipotle bowl", "cal": 850, "p": 55, "c": 90, "f": 28, "time": "1:10 PM"}],
   "cardio": [{"type": "Basketball", "min": 75, "note": ""}],
-  "lift": {"workout": "Push A", "exercises": [{"name": "Bench press", "target": "4 x 6-8", "sets": [{"w": "135", "r": "8"}]}]},
+  "lift": {"workout": "Push A", "exercises": [{"name": "Bench press", "target": "4 x 6-8", "sets": [{"w": "135", "r": "8", "d": true}]}]},
   "notes": "",
   "updated": "2026-11-30T21:04:11.000Z"
 }
