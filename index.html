@@ -351,6 +351,17 @@ nav button.on{color:var(--mint)}
   <div class="card stack">
     <div style="display:flex;gap:14px;align-items:center"><div class="scaleBox" style="width:48px;height:48px;font-size:24px;color:var(--mint)"><i class="ic" data-i="notifications-outline"></i></div>
       <div><div class="cardTitle" style="margin:0">Weigh-in notification</div><div class="cardSub">A push every morning, skipped if you've already weighed in.</div></div></div>
+    <div id="nKeyStep" class="stack hide">
+      <div class="summary" style="margin:0"><div class="lbl">Step 1 · Create your key</div><div class="cardSub">Your phone makes a private key. You paste it into GitHub as a secret so only GitHub can send you pushes.</div></div>
+      <button class="btnSecondary" id="nGen"><i class="ic" data-i="create-outline"></i>Create Key</button>
+      <div id="nKeyOut" class="stack hide">
+        <div class="field"><label>Private key (copy this)</label><input id="nPriv" readonly autocomplete="off" spellcheck="false"></div>
+        <button class="btnSecondary" id="nCopy">Copy Key</button>
+        <a class="btnSecondary" style="text-decoration:none" target="_blank" rel="noopener" href="https://github.com/mbanga11/lock-in-data/settings/secrets/actions/new">Open GitHub Secrets</a>
+        <div class="cardSub">On GitHub: Name <b>VAPID_PRIVATE_KEY</b>, paste the key as the Secret, tap Add secret. Then come back and do Step 2.</div>
+      </div>
+      <div class="summary" style="margin:0"><div class="lbl">Step 2 · Turn on</div><div class="cardSub">After the secret is saved on GitHub.</div></div>
+    </div>
     <button class="btnPrimary" id="nOn"><i class="ic" data-i="notifications-outline"></i>Turn On Notifications</button>
     <button class="btnSecondary hide" id="nTest"><i class="ic" data-i="paper-plane-outline"></i>Send Test Notification</button>
     <div class="statusBox" id="nBox">Off.</div>
@@ -796,7 +807,7 @@ $("#cardioList").onclick = e => { const b = e.target.closest("[data-delc]"); if 
 /* ---------- PROFILE ---------- */
 function connMsg(r){ const b = $("#connBox"); b.textContent = r.msg; b.className = "statusBox " + (r.ok ? "ok" : "err"); }
 function renderProfile(){
-  renderNotif();
+  loadVapid().then(renderNotif);
   $("#pAvatar").textContent = (cfg.name || "M")[0].toUpperCase(); $("#pName").textContent = cfg.name || "You";
   $("#sName").value = cfg.name || "";
   $("#sRepo").value = cfg.repo || "mbanga11/lock-in-data";
@@ -818,18 +829,39 @@ $("#tSave").onclick = () => {
 };
 
 /* ---------- NOTIFICATIONS ---------- */
-const VAPID_PUBLIC = "BKG2-C6YOwbzx_mkG893OzHICPd6GUSUKjWUBIYVb-JowR75wTru-_HXyAL6ys5gUjQozCGvfwC0L0MkGGxP_Y4";
+let vapidPublic = LS.get("vapidPublic", null);
 const pushOK = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 function nMsg(t, cls){ const b = $("#nBox"); b.textContent = t; b.className = "statusBox " + (cls||""); }
 function b64uToBytes(s){ const p = "=".repeat((4 - s.length % 4) % 4); const raw = atob((s + p).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
 async function swReg(){ return navigator.serviceWorker.register("sw.js"); }
+async function loadVapid(){
+  if (!connected()) return;
+  try{ const r = await ghGet("data/push/vapid-public.json"); if (r && r.data.publicKey){ vapidPublic = r.data.publicKey; LS.set("vapidPublic", vapidPublic); } }catch(e){}
+}
+const toB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+$("#nGen").onclick = async () => {
+  if (!connected()){ nMsg("Connect GitHub Sync below first.", "err"); return; }
+  if (vapidPublic && !confirm("Make a new key? You'll need to update the GitHub secret and turn notifications on again.")) return;
+  try{
+    const kp = await crypto.subtle.generateKey({name:"ECDSA", namedCurve:"P-256"}, true, ["sign","verify"]);
+    const pub = toB64u(await crypto.subtle.exportKey("raw", kp.publicKey));
+    const priv = (await crypto.subtle.exportKey("jwk", kp.privateKey)).d;
+    await putFile("data/push/vapid-public.json", {publicKey:pub, createdAt:new Date().toISOString()}, "save push public key");
+    vapidPublic = pub; LS.set("vapidPublic", pub); LS.set("pushSaved", false);
+    const reg = await navigator.serviceWorker.getRegistration(); const old = reg && await reg.pushManager.getSubscription(); if (old) await old.unsubscribe();
+    $("#nPriv").value = priv; $("#nKeyOut").classList.remove("hide");
+    nMsg("Key created. Copy it into GitHub, then tap Turn On.", "ok");
+  }catch(e){ nMsg("Couldn't create the key: " + (e.message || e), "err"); }
+};
+$("#nCopy").onclick = async () => { try{ await navigator.clipboard.writeText($("#nPriv").value); toast("Key copied"); }catch(e){ $("#nPriv").select(); document.execCommand("copy"); toast("Key copied"); } };
 async function renderNotif(){
   if (!pushOK()){ nMsg(isIOS && !standalone() ? "Open Lock In from your Home Screen icon to turn this on. Safari tabs can't get notifications." : "This browser can't do push notifications.", "err"); $("#nOn").classList.add("hide"); return; }
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = reg && await reg.pushManager.getSubscription();
   const on = sub && Notification.permission === "granted" && LS.get("pushSaved", false);
+  $("#nKeyStep").classList.toggle("hide", !!on);
   $("#nOn").classList.toggle("hide", !!on); $("#nTest").classList.toggle("hide", !on);
   if (on) nMsg("On for this device.", "ok");
   else if (Notification.permission === "denied") nMsg("Notifications are blocked. Turn them on in iPhone Settings → Notifications → Lock In.", "err");
@@ -841,12 +873,13 @@ async function putFile(path, data, msg){
 }
 $("#nOn").onclick = async () => {
   if (!connected()){ nMsg("Connect GitHub Sync below first.", "err"); return; }
+  if (!vapidPublic){ nMsg("Do Step 1 first: create your key.", "err"); return; }
   try{
     const perm = await Notification.requestPermission();
     if (perm !== "granted"){ renderNotif(); return; }
     nMsg("Setting up…");
     const reg = await swReg(); await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64uToBytes(VAPID_PUBLIC)});
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64uToBytes(vapidPublic)});
     await putFile("data/push/subscription.json", {subscription:sub.toJSON(), savedAt:new Date().toISOString(), device:navigator.userAgent}, "save push subscription");
     LS.set("pushSaved", true);
     await renderNotif(); nMsg("On. A test notification should arrive within a minute or two.", "ok");
