@@ -233,6 +233,28 @@ nav button.on{color:var(--mint)}
 .syncDot{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);z-index:20;font-size:11px;font-weight:700;padding:4px 9px;border-radius:99px;background:var(--card);color:var(--mute);display:flex;align-items:center;gap:5px}
 .syncDot .ic{font-size:14px}
 .syncDot.ok{color:var(--mint)}.syncDot.err{color:#F08A8A}.syncDot.pending{color:var(--orange)}
+.mealRow{padding:12px 0;border-top:1px solid var(--line)}
+.mealRow:first-child{border-top:none;padding-top:0}
+.mealTop{display:flex;align-items:center;gap:10px}
+.mealName{text-align:left;min-width:0;flex:1}
+.mealName b,.mealTop b{display:block;font-size:15px;font-weight:800;line-height:1.3}
+.slot{display:block;font-size:11px;font-weight:700;color:var(--mint);text-transform:uppercase;letter-spacing:.6px;margin-bottom:2px}
+.mealName .mt,.mealTop .mt{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+.mIcon{width:38px;height:38px;border-radius:12px;background:var(--inner);display:grid;place-items:center;color:var(--mint);font-size:18px;flex:none}
+.mealMore{margin-top:10px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px}
+.mIng{font-size:13px;color:var(--soft);line-height:1.7}
+.mIng b{color:var(--white);float:right;font-weight:700}
+.mIng span{color:var(--mute)}
+.mSteps{margin:10px 0 4px;padding-left:18px;font-size:13px;color:var(--soft);display:grid;gap:4px}
+.dayTotal{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);margin-top:4px;padding-top:12px;font-size:13px}
+.dayTotal span{color:var(--mute);font-weight:700}
+.dayTotal b{color:var(--mint)}
+.gItem{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.gItem:nth-child(2){border-top:none}
+.gItem input{width:20px;height:20px;accent-color:var(--green);flex:none;padding:0}
+.gItem b{font-size:13px;color:var(--soft);text-align:right}
+.gItem.got span,.gItem.got b{color:var(--dim);text-decoration:line-through}
+.chip .ic{color:var(--mint)}
 .toast{position:fixed;left:50%;bottom:calc(110px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(16px);background:var(--green);color:#fff;font-weight:700;padding:10px 18px;border-radius:99px;font-size:14px;opacity:0;transition:.25s;z-index:50;pointer-events:none;white-space:nowrap}
 .toast.show{opacity:1;transform:translateX(-50%)}
 </style>
@@ -333,9 +355,23 @@ nav button.on{color:var(--mint)}
     <div class="previewTitle" style="margin:0">Nutrition Actions</div>
     <button class="btnPrimary" id="logMeal"><i class="ic" data-i="add-circle-outline"></i>Log Meal</button>
   </div>
+  <div class="sectionTitle">Meal Prep</div>
+  <button class="card linkCard" data-go="meals" id="mealsCard"></button>
+  <div class="sectionTitle">From Your Plan <span>tap to log</span></div>
+  <div class="chips" id="planChips"></div>
   <div class="sectionTitle">Quick Add <span>hold to remove</span></div>
   <div class="chips" id="favs"></div>
   <div class="card" id="mealCard"></div>
+</section>
+
+<!-- MEAL PREP -->
+<section id="tab-meals" class="hide">
+  <button class="txtBtn" data-go="nutrition" style="margin-bottom:10px"><i class="ic" data-i="chevron-back"></i>Back to Nutrition</button>
+  <h1 class="screenTitle">Meal Prep</h1>
+  <div class="summary" style="margin-bottom:16px"><div class="lbl">Daily Targets</div><div class="cardSub" id="mealTargets"></div></div>
+  <div class="chips" id="mealWeeks"></div>
+  <div class="chips" id="mealViews"></div>
+  <div id="mealsBody"></div>
 </section>
 
 <!-- BODY -->
@@ -845,6 +881,7 @@ function renderNutrition(){
     : `<div class="emptyCard">${icon("nutrition-outline")}<div class="emptyText">No meals logged today</div><div class="emptyHint">Tap Log Meal to add your first one</div></div>`);
   $("#favs").innerHTML = foods.list.length ? foods.list.map((f,i) => `<button class="chip" data-fav="${i}">${esc(f.name)}<small>${f.cal} kcal · ${f.p}g protein</small></button>`).join("")
     : `<div class="chip" style="color:var(--mute)">Your go-to meals show up here<small>tick "Save to Quick Add" when logging</small></div>`;
+  renderMealHooks();
 }
 function addFood(f){ f.time = new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}); day.food.push(f); save(); renderNutrition(); toast(`Logged ${f.name}`); }
 function openSheet(){ $("#sheet").classList.add("open"); $("#scrim").classList.add("open"); setTimeout(() => $("#fName").focus(), 250); }
@@ -868,6 +905,448 @@ $("#favs").addEventListener("pointerdown", e => {
 $("#favs").addEventListener("pointerup", () => { if (!press) return; clearTimeout(press.t); if (!press.fired){ const f = foods.list[press.i]; if (f) addFood({name:f.name, cal:f.cal, p:f.p, c:f.c, f:f.f}); } press = null; });
 $("#favs").addEventListener("pointercancel", () => { if (press){ clearTimeout(press.t); press = null; } });
 $("#favs").addEventListener("scroll", () => { if (press){ clearTimeout(press.t); press = null; } }, {passive:true});
+
+/* ---------- MEAL PREP: library + planner ---------- */
+// Ingredients per 100 g: [name, kcal, protein, carbs, fat, grocery section, unit]
+// unit: "lb" | ["each", grams per item, label] | ["pkg", grams per pkg, label] | ["cup", grams per cup] | null (grams)
+const ING = {
+  chicken:   ["Chicken breast", 120, 22.5, 0, 2.6, "Protein", "lb"],
+  thigh:     ["Boneless chicken thighs", 140, 19, 0, 7, "Protein", "lb"],
+  turkey:    ["93/7 ground turkey", 152, 18.8, 0, 8, "Protein", "lb"],
+  beef:      ["93/7 lean ground beef", 152, 20.5, 0, 7.1, "Protein", "lb"],
+  sirloin:   ["Top sirloin steak", 160, 22, 0, 7.5, "Protein", "lb"],
+  pork:      ["Pork tenderloin", 120, 21, 0, 3.5, "Protein", "lb"],
+  salmon:    ["Salmon fillets", 200, 20, 0, 13, "Protein", "lb"],
+  shrimp:    ["Raw shrimp (peeled)", 85, 20, 0, 0.5, "Protein", "lb"],
+  tbacon:    ["Turkey bacon", 215, 17, 3, 15, "Protein", ["pkg", 340, "12 oz pack"]],
+  deli:      ["Deli turkey breast", 107, 18, 3.6, 1.8, "Protein", "lb"],
+  jerky:     ["Beef jerky", 290, 35, 22, 4, "Protein", ["pkg", 92, "3.25 oz bag"]],
+  whey:      ["Whey protein", 375, 75, 9.4, 4.7, "Protein", ["each", 32, "scoops"]],
+  egg:       ["Eggs", 143, 12.6, 0.7, 9.5, "Dairy & eggs", ["each", 50, "eggs"]],
+  whites:    ["Liquid egg whites", 52, 11, 0.7, 0.2, "Dairy & eggs", ["pkg", 454, "16 oz carton"]],
+  yogurt:    ["Nonfat Greek yogurt", 59, 10.3, 3.6, 0.4, "Dairy & eggs", ["pkg", 907, "32 oz tub"]],
+  cottage:   ["Low-fat cottage cheese", 84, 11, 4.3, 2.3, "Dairy & eggs", ["pkg", 680, "24 oz tub"]],
+  cheese:    ["Shredded Mexican cheese", 393, 23, 3, 32, "Dairy & eggs", ["pkg", 227, "8 oz bag"]],
+  mozz:      ["Shredded part-skim mozzarella", 300, 24, 3, 20, "Dairy & eggs", ["pkg", 227, "8 oz bag"]],
+  feta:      ["Crumbled feta", 265, 14, 4, 21, "Dairy & eggs", ["pkg", 170, "6 oz tub"]],
+  string:    ["String cheese", 286, 25, 3.6, 18, "Dairy & eggs", ["each", 28, "sticks"]],
+  milk:      ["Skim milk", 34, 3.4, 5, 0.1, "Dairy & eggs", ["pkg", 1890, "half gallon"]],
+  coconut:   ["Light coconut milk", 70, 0.5, 1.5, 7, "Pantry", ["pkg", 400, "13.5 oz can"]],
+  oats:      ["Rolled oats", 375, 12.5, 67.5, 7.5, "Carbs & grains", null],
+  rice:      ["Jasmine or basmati rice", 356, 6.7, 80, 0.4, "Carbs & grains", ["cup", 185]],
+  pasta:     ["Pasta (dry)", 357, 12.5, 75, 1.8, "Carbs & grains", ["pkg", 454, "1 lb box"]],
+  potato:    ["Russet or yellow potatoes", 79, 2.1, 18, 0.1, "Produce", "lb"],
+  sweetpot:  ["Sweet potatoes", 86, 1.6, 20, 0.1, "Produce", "lb"],
+  tortilla:  ["Flour tortillas (8 in)", 311, 8.9, 51, 7.8, "Carbs & grains", ["each", 45, "tortillas"]],
+  roti:      ["Whole wheat roti", 275, 8.75, 45, 7.5, "Carbs & grains", ["each", 40, "roti"]],
+  muffin:    ["Whole wheat English muffins", 203, 9, 39, 2, "Carbs & grains", ["each", 66, "muffins"]],
+  kodiak:    ["Protein pancake mix (Kodiak)", 358, 26, 57, 3.8, "Carbs & grains", null],
+  ricecake:  ["Rice cakes", 387, 8, 82, 3, "Carbs & grains", ["each", 9, "rice cakes"]],
+  beans:     ["Black beans (canned)", 91, 6, 16, 0.4, "Pantry", ["pkg", 240, "can"]],
+  chickpeas: ["Chickpeas (canned)", 140, 7.5, 22, 2.6, "Pantry", ["pkg", 240, "can"]],
+  edamame:   ["Frozen shelled edamame", 121, 12, 9, 5, "Produce", ["pkg", 340, "12 oz bag"]],
+  banana:    ["Bananas", 89, 1.1, 23, 0.3, "Produce", ["each", 118, "bananas"]],
+  apple:     ["Apples", 52, 0.3, 14, 0.2, "Produce", ["each", 180, "apples"]],
+  berries:   ["Frozen mixed berries", 50, 0.7, 12, 0.3, "Produce", ["pkg", 1360, "3 lb bag"]],
+  mango:     ["Frozen mango", 60, 0.8, 15, 0.4, "Produce", ["pkg", 454, "1 lb bag"]],
+  broccoli:  ["Broccoli (fresh or frozen)", 34, 2.8, 7, 0.4, "Produce", "lb"],
+  pepper:    ["Bell peppers", 26, 1, 6, 0.3, "Produce", ["each", 150, "peppers"]],
+  onion:     ["Onions", 40, 1.1, 9.3, 0.1, "Produce", ["each", 150, "onions"]],
+  stirfry:   ["Frozen stir-fry veggies", 35, 2, 7, 0.2, "Produce", ["pkg", 454, "1 lb bag"]],
+  spinach:   ["Baby spinach", 23, 2.9, 3.6, 0.4, "Produce", ["pkg", 142, "5 oz box"]],
+  cucumber:  ["Cucumbers", 15, 0.7, 3.6, 0.1, "Produce", ["each", 300, "cucumbers"]],
+  tomato:    ["Tomatoes", 18, 0.9, 3.9, 0.2, "Produce", ["each", 120, "tomatoes"]],
+  lettuce:   ["Romaine", 17, 1.2, 3.3, 0.3, "Produce", ["pkg", 280, "head"]],
+  peas:      ["Frozen peas", 81, 5.4, 14, 0.4, "Produce", ["pkg", 340, "12 oz bag"]],
+  greenbean: ["Green beans (fresh or frozen)", 31, 1.8, 7, 0.2, "Produce", "lb"],
+  zucchini:  ["Zucchini", 17, 1.2, 3.1, 0.3, "Produce", ["each", 200, "zucchini"]],
+  carrots:   ["Baby carrots", 35, 0.6, 8, 0.1, "Produce", "lb"],
+  cabbage:   ["Coleslaw mix", 25, 1.3, 6, 0.1, "Produce", ["pkg", 397, "14 oz bag"]],
+  crushed:   ["Crushed tomatoes", 32, 1.6, 7, 0.3, "Pantry", ["pkg", 794, "28 oz can"]],
+  marinara:  ["Marinara sauce", 50, 1.5, 8, 1.5, "Pantry", ["pkg", 680, "24 oz jar"]],
+  salsa:     ["Salsa", 36, 1.5, 7, 0.2, "Pantry", ["pkg", 454, "16 oz jar"]],
+  bbq:       ["BBQ sauce", 170, 0.8, 40, 0.6, "Pantry", ["pkg", 510, "18 oz bottle"]],
+  teriyaki:  ["Teriyaki sauce", 85, 5, 16, 0, "Pantry", ["pkg", 296, "10 oz bottle"]],
+  soy:       ["Low-sodium soy sauce", 53, 8, 5, 0.6, "Pantry", null],
+  buffalo:   ["Buffalo sauce", 15, 0, 1, 1, "Pantry", null],
+  hummus:    ["Hummus", 166, 7.9, 14, 9.6, "Dairy & eggs", ["pkg", 283, "10 oz tub"]],
+  pb:        ["Peanut butter", 588, 25, 20, 50, "Pantry", null],
+  almonds:   ["Almonds", 579, 21, 22, 50, "Pantry", null],
+  chia:      ["Chia seeds", 486, 17, 42, 31, "Pantry", null],
+  honey:     ["Honey", 304, 0.3, 82, 0, "Pantry", null],
+  oil:       ["Olive oil", 884, 0, 0, 100, "Pantry", null],
+};
+
+// Recipes: one serving. ing = [[ingredient, grams]]. prep: true = batch on prep day, false = make fresh.
+const RECIPES = [
+  // breakfasts
+  {id:"oats", cat:"breakfast", name:"Protein Overnight Oats", cuisine:"Classic", prep:true,
+   ing:[["oats",80],["whey",32],["yogurt",150],["chia",10],["berries",80],["milk",100]],
+   steps:["Mix oats, whey, chia and milk in a jar.","Stir in the yogurt, top with berries.","Fridge overnight. Eat cold or microwave 1 min."]},
+  {id:"burrito", cat:"breakfast", name:"Egg & Turkey Bacon Burritos", cuisine:"Mexican", prep:true,
+   ing:[["tortilla",90],["egg",100],["whites",120],["tbacon",28],["cheese",15],["salsa",30]],
+   steps:["Cook the turkey bacon, chop it.","Scramble eggs and whites, fold in bacon and cheese.","Split into 2 tortillas with salsa, roll, wrap in foil.","Fridge (or freeze). Reheat 1-2 min in the microwave."]},
+  {id:"pancakes", cat:"breakfast", name:"Protein Pancakes & Berries", cuisine:"Classic", prep:false,
+   ing:[["kodiak",80],["whites",60],["milk",60],["berries",100],["yogurt",120]],
+   steps:["Whisk mix, egg whites and milk.","Cook on a sprayed pan, about 2 min a side.","Top with warm berries and a scoop of Greek yogurt."]},
+  {id:"eggcups", cat:"breakfast", name:"Egg Muffin Cups & English Muffin", cuisine:"Classic", prep:true,
+   ing:[["egg",150],["whites",120],["spinach",30],["pepper",40],["cheese",15],["muffin",66]],
+   steps:["Whisk eggs and whites, add chopped spinach, pepper and cheese.","Pour into a sprayed muffin tin (about 4 cups per serving).","Bake 20 min at 350°F. Eat with a toasted English muffin."]},
+  {id:"parfait", cat:"breakfast", name:"Greek Yogurt Power Parfait", cuisine:"Classic", prep:false,
+   ing:[["yogurt",300],["oats",30],["berries",100],["banana",100],["almonds",15],["honey",10]],
+   steps:["Layer yogurt, oats, berries and sliced banana.","Top with almonds and a drizzle of honey."]},
+  {id:"bhurji", cat:"breakfast", name:"Masala Egg Bhurji & Roti", cuisine:"Desi", prep:false,
+   ing:[["egg",150],["whites",120],["onion",40],["tomato",50],["spinach",20],["roti",80],["oil",3]],
+   steps:["Saute onion in the oil, add tomato, a green chili and a pinch of haldi and garam masala.","Pour in eggs and whites, scramble until just set, fold in spinach.","Eat with 2 warm roti."]},
+  {id:"pboats", cat:"breakfast", name:"Banana PB Protein Oats", cuisine:"Classic", prep:false,
+   ing:[["oats",70],["milk",200],["whey",32],["banana",100],["pb",16]],
+   steps:["Microwave oats and milk 2 min.","Stir in whey (add a splash of water if thick).","Top with sliced banana and peanut butter."]},
+  {id:"sandwich", cat:"breakfast", name:"Breakfast Sandwich & Yogurt", cuisine:"Classic", prep:true,
+   ing:[["muffin",66],["egg",50],["whites",60],["tbacon",28],["cheese",15],["yogurt",170]],
+   steps:["Bake eggs and whites in a sprayed pan at 350°F for 15 min, cut into squares.","Build sandwiches with turkey bacon and cheese, wrap in foil.","Reheat 60-90 sec. Have a cup of Greek yogurt on the side."]},
+
+  // mains (lunch or dinner)
+  {id:"tikka", cat:"main", name:"Chicken Tikka Rice Bowl", cuisine:"Desi", prep:true,
+   ing:[["chicken",200],["yogurt",40],["rice",75],["onion",50],["pepper",75],["cucumber",50],["oil",5]],
+   pantry:["Tikka or garam masala","Garlic","Ginger","Lemon"],
+   steps:["Marinate chicken chunks in yogurt, tikka masala, garlic, ginger and lemon (30 min or overnight).","Bake at 425°F with onion and pepper for 20-22 min.","Cook the rice. Portion with sliced cucumber."]},
+  {id:"burritobowl", cat:"main", name:"Turkey Burrito Bowl", cuisine:"Mexican", prep:true,
+   ing:[["turkey",170],["rice",60],["beans",100],["salsa",60],["cheese",25],["lettuce",50]],
+   pantry:["Taco seasoning"],
+   steps:["Brown the turkey, add taco seasoning and a splash of water, simmer 5 min.","Cook the rice, warm the beans.","Portion. Add lettuce, salsa and cheese when you eat it."]},
+  {id:"beefbroc", cat:"main", name:"Beef & Broccoli", cuisine:"Asian", prep:true,
+   ing:[["sirloin",180],["rice",75],["broccoli",150],["soy",20],["honey",8],["oil",5]],
+   pantry:["Garlic","Ginger","Cornstarch"],
+   steps:["Slice the steak thin, toss with 1 tsp cornstarch.","Sear in the oil 2-3 min, add broccoli and a splash of water, cover 3 min.","Stir in soy, honey, garlic and ginger until glossy. Serve over rice."]},
+  {id:"greek", cat:"main", name:"Greek Chicken Bowl", cuisine:"Mediterranean", prep:true,
+   ing:[["chicken",200],["rice",70],["cucumber",60],["tomato",60],["feta",20],["yogurt",50],["oil",5]],
+   pantry:["Lemon","Oregano","Garlic","Dill"],
+   steps:["Season chicken with lemon, oregano, garlic and the oil. Bake at 425°F for 20 min.","Mix yogurt with grated cucumber, dill and garlic (quick tzatziki).","Portion with rice, chopped tomato and cucumber. Feta on top."]},
+  {id:"bbq", cat:"main", name:"BBQ Chicken & Sweet Potato", cuisine:"BBQ", prep:true,
+   ing:[["chicken",200],["sweetpot",300],["bbq",30],["greenbean",120],["oil",5]],
+   pantry:["Smoked paprika","Garlic powder"],
+   steps:["Cube sweet potatoes, toss with the oil and paprika, roast at 425°F for 30 min.","Bake the chicken at 425°F for 20 min, brush with BBQ sauce for the last 5.","Steam or roast the green beans. Portion."]},
+  {id:"bolognese", cat:"main", name:"Turkey Bolognese Pasta", cuisine:"Italian", prep:true,
+   ing:[["turkey",170],["pasta",80],["marinara",120],["spinach",40],["onion",40],["mozz",15]],
+   pantry:["Garlic","Italian seasoning"],
+   steps:["Brown the turkey with onion and garlic.","Add marinara and Italian seasoning, simmer 10 min, stir in spinach.","Cook the pasta, toss with the sauce, top with mozzarella."]},
+  {id:"friedrice", cat:"main", name:"Shrimp Fried Rice", cuisine:"Asian", prep:true,
+   ing:[["shrimp",200],["rice",75],["egg",50],["peas",80],["soy",15],["oil",7]],
+   pantry:["Green onions","Garlic"],
+   steps:["Cook the rice (day-old or cooled rice fries best).","Saute shrimp in half the oil until pink, set aside.","Scramble the egg, add rice, peas and the rest of the oil, then the shrimp and soy. Top with green onion."]},
+  {id:"salmon", cat:"main", name:"Salmon, Potatoes & Broccoli", cuisine:"Classic", prep:true, keep:3,
+   ing:[["salmon",170],["potato",300],["broccoli",130],["oil",3]],
+   pantry:["Lemon pepper","Garlic powder"],
+   steps:["Cube potatoes, toss with the oil and season, roast at 425°F for 30 min.","Add salmon and broccoli to the pan for the last 12-14 min.","Portion. Salmon keeps 3 days, so eat these first."]},
+  {id:"fajita", cat:"main", name:"Chicken Fajita Wraps", cuisine:"Mexican", prep:true,
+   ing:[["chicken",180],["tortilla",90],["pepper",120],["onion",60],["salsa",40],["yogurt",30],["oil",5]],
+   pantry:["Fajita seasoning","Lime"],
+   steps:["Slice chicken, peppers and onion. Toss with the oil and fajita seasoning.","Roast at 425°F for 20 min or cook in a hot pan.","Store the filling. Warm 2 tortillas, add salsa and yogurt (sour cream swap) when you eat."]},
+  {id:"teriyaki", cat:"main", name:"Teriyaki Chicken Thigh Bowl", cuisine:"Asian", prep:true,
+   ing:[["thigh",200],["rice",70],["stirfry",150],["teriyaki",30]],
+   pantry:["Sesame seeds","Green onions"],
+   steps:["Bake thighs at 425°F for 22-25 min, slice.","Cook the stir-fry veggies in a pan.","Toss chicken in teriyaki, portion over rice with veggies."]},
+  {id:"keema", cat:"main", name:"Keema Matar & Roti", cuisine:"Desi", prep:true,
+   ing:[["beef",170],["peas",80],["onion",60],["crushed",80],["roti",80],["oil",5]],
+   pantry:["Garam masala","Cumin","Haldi","Garlic","Ginger","Green chili"],
+   steps:["Saute onion in the oil, add garlic, ginger, chili and spices.","Add the beef and brown it, then crushed tomatoes and peas. Simmer 10 min.","Store the keema. Warm 2 roti when you eat."]},
+  {id:"chana", cat:"main", name:"Chicken & Chana Curry", cuisine:"Desi", prep:true,
+   ing:[["chicken",170],["chickpeas",100],["crushed",100],["coconut",60],["onion",50],["rice",55],["oil",5]],
+   pantry:["Curry powder or garam masala","Garlic","Ginger"],
+   steps:["Saute onion, garlic, ginger and spices in the oil.","Add chicken chunks and brown, then crushed tomatoes, chickpeas and coconut milk.","Simmer 15 min. Serve over basmati."]},
+  {id:"buffalo", cat:"main", name:"Buffalo Chicken Potato Bowl", cuisine:"BBQ", prep:true,
+   ing:[["chicken",200],["potato",300],["buffalo",30],["yogurt",40],["carrots",60],["oil",5]],
+   pantry:["Ranch seasoning","Garlic powder"],
+   steps:["Roast cubed potatoes with the oil at 425°F for 30 min.","Bake chicken at 425°F for 20 min, shred or chop, toss with buffalo sauce.","Mix yogurt with ranch seasoning for a dip. Portion with carrots."]},
+  {id:"pork", cat:"main", name:"Honey Garlic Pork & Green Beans", cuisine:"Asian", prep:true,
+   ing:[["pork",200],["rice",75],["greenbean",150],["honey",10],["soy",15]],
+   pantry:["Garlic","Black pepper"],
+   steps:["Sear the tenderloin, then roast at 400°F for 18-20 min (145°F inside). Rest 5 min and slice.","Simmer soy, honey and garlic 2 min for the glaze.","Portion with rice and green beans, glaze on top."]},
+  {id:"steak", cat:"main", name:"Cajun Steak & Potatoes", cuisine:"BBQ", prep:true,
+   ing:[["sirloin",180],["potato",280],["zucchini",150],["oil",5]],
+   pantry:["Cajun seasoning"],
+   steps:["Roast cubed potatoes and zucchini with the oil and Cajun seasoning at 425°F for 25-30 min.","Season steak, sear 3-4 min a side, rest and slice.","Portion. Reheat gently so the steak doesn't overcook."]},
+  {id:"eggroll", cat:"main", name:"Turkey Egg Roll Bowl", cuisine:"Asian", prep:true,
+   ing:[["turkey",170],["cabbage",200],["rice",65],["soy",15],["oil",5]],
+   pantry:["Garlic","Ginger","Sriracha","Green onions"],
+   steps:["Brown the turkey with garlic and ginger.","Add the coleslaw mix and soy, cook 4-5 min until just soft.","Serve over rice with sriracha and green onion."]},
+  {id:"shawarma", cat:"main", name:"Chicken Shawarma Plate", cuisine:"Mediterranean", prep:true,
+   ing:[["thigh",190],["rice",60],["hummus",40],["cucumber",60],["tomato",60],["yogurt",40]],
+   pantry:["Shawarma spice (cumin, paprika, coriander, garlic)","Lemon"],
+   steps:["Toss thighs in shawarma spice and lemon, bake at 425°F for 22 min, slice.","Cook the rice. Chop cucumber and tomato.","Portion with hummus and a spoon of yogurt sauce."]},
+  {id:"pastabake", cat:"main", name:"Chicken Marinara Pasta Bake", cuisine:"Italian", prep:true,
+   ing:[["chicken",180],["pasta",75],["marinara",130],["zucchini",100],["mozz",25]],
+   pantry:["Italian seasoning","Garlic"],
+   steps:["Cook pasta 2 min short of done. Cube and brown the chicken.","Mix pasta, chicken, zucchini and marinara in a baking dish, top with mozzarella.","Bake at 400°F for 15 min, then cut into portions."]},
+
+  // snacks
+  {id:"applepb", cat:"snack", name:"Apple + Peanut Butter", cuisine:"Snack", prep:false, ing:[["apple",180],["pb",32]], steps:["Slice and dip."]},
+  {id:"yogberry", cat:"snack", name:"Greek Yogurt + Berries", cuisine:"Snack", prep:false, ing:[["yogurt",200],["berries",100]], steps:["Thaw the berries a bit and mix in."]},
+  {id:"shake", cat:"snack", name:"Protein Shake + Banana", cuisine:"Snack", prep:false, ing:[["whey",32],["banana",118]], steps:["Shake whey with water or ice. Banana on the side, good before ball."]},
+  {id:"cottage", cat:"snack", name:"Cottage Cheese + Mango", cuisine:"Snack", prep:false, ing:[["cottage",200],["mango",100]], steps:["Top cottage cheese with thawed mango."]},
+  {id:"jerky", cat:"snack", name:"Jerky + String Cheese", cuisine:"Snack", prep:false, ing:[["jerky",30],["string",28]], steps:["Grab and go."]},
+  {id:"ricecake", cat:"snack", name:"Rice Cakes, PB + Banana", cuisine:"Snack", prep:false, ing:[["ricecake",27],["pb",16],["banana",60]], steps:["Spread PB on 3 rice cakes, top with banana slices. Quick carbs before ball."]},
+  {id:"rollups", cat:"snack", name:"Turkey Roll-Ups + Hummus", cuisine:"Snack", prep:false, ing:[["deli",90],["hummus",40],["carrots",100]], steps:["Roll turkey slices, dip with carrots in hummus."]},
+  {id:"hbe", cat:"snack", name:"Hard-Boiled Eggs + Apple", cuisine:"Snack", prep:true, ing:[["egg",100],["apple",180]], steps:["Boil a batch on prep day: 10-11 min, then ice water. Peel and keep in the fridge."]},
+  {id:"pudding", cat:"snack", name:"Chocolate Protein Pudding", cuisine:"Snack", prep:false, ing:[["yogurt",200],["whey",16]], pantry:["Cocoa powder"], steps:["Stir half a scoop of chocolate whey and 1 tsp cocoa into the yogurt. Good night snack."]},
+  {id:"edamame", cat:"snack", name:"Salted Edamame", cuisine:"Snack", prep:false, ing:[["edamame",150]], steps:["Microwave 2-3 min, salt it."]},
+];
+const RX = Object.fromEntries(RECIPES.map(r => [r.id, r]));
+const SLOTS = [["breakfast","Breakfast"],["lunch","Lunch"],["snack1","Afternoon snack"],["dinner","Dinner"],["snack2","Night snack"]];
+const HALVES = [{key:"a", label:"Mon - Wed", prepDay:"Sunday", n:3}, {key:"b", label:"Thu - Sun", prepDay:"Wednesday", n:4}];
+const slotCat = s => s === "lunch" || s === "dinner" ? "main" : s.startsWith("snack") ? "snack" : "breakfast";
+
+function macros(r, k = 1){
+  const t = {cal:0, p:0, c:0, f:0};
+  for (const [id, g] of r.ing){ const x = ING[id], m = g * k / 100; t.cal += x[1]*m; t.p += x[2]*m; t.c += x[3]*m; t.f += x[4]*m; }
+  return t;
+}
+const addM = (a, b) => ({cal:a.cal+b.cal, p:a.p+b.p, c:a.c+b.c, f:a.f+b.f});
+const K_MIN = 0.7, K_MAX = 1.45;
+// Mains get scaled so the day lands on the calorie target; breakfast and snacks stay as written.
+function solveHalf(picks, tg){
+  const fixed = ["breakfast","snack1","snack2"].reduce((t, s) => addM(t, macros(RX[picks[s]])), {cal:0,p:0,c:0,f:0});
+  const mains = addM(macros(RX[picks.lunch]), macros(RX[picks.dinner]));
+  const k = Math.min(K_MAX, Math.max(K_MIN, (tg.cal - fixed.cal) / mains.cal));
+  const day = addM(fixed, {cal:mains.cal*k, p:mains.p*k, c:mains.c*k, f:mains.f*k});
+  return {k, day};
+}
+function scoreHalf(picks, tg){
+  const {k, day} = solveHalf(picks, tg);
+  return Math.abs(day.cal - tg.cal) + 4*Math.max(0, tg.p - day.p) + 0.5*Math.max(0, day.p - tg.p - 25) + 1.5*Math.abs(day.f - tg.f) + 0.3*Math.abs(day.c - tg.c) + (Math.abs(k - 1) > 0.3 ? 40 : 0);
+}
+function pickHalf(tg, avoid, fixedPicks = {}, rnd = Math.random, days = 3){
+  const pool = cat => RECIPES.filter(r => r.cat === cat && !(r.keep && r.keep < days));
+  let best = null, bestS = Infinity;
+  for (let i = 0; i < 600; i++){
+    const picks = {...fixedPicks}, used = new Set(Object.values(fixedPicks));
+    for (const [s] of SLOTS){
+      if (picks[s]) continue;
+      let opts = pool(slotCat(s)).filter(r => !used.has(r.id));
+      const fresh = opts.filter(r => !avoid.has(r.id));
+      if (fresh.length) opts = fresh;
+      const r = opts[Math.floor(rnd() * opts.length)]; picks[s] = r.id; used.add(r.id);
+    }
+    // keep lunch and dinner on different cuisines
+    let s = scoreHalf(picks, tg) + (RX[picks.lunch].cuisine === RX[picks.dinner].cuisine ? 60 : 0);
+    if (s < bestS){ bestS = s; best = picks; }
+  }
+  return best;
+}
+// avoidIds: recipe ids from the last 2 weeks
+function generateWeek(tg, avoidIds = [], rnd = Math.random){
+  const avoid = new Set(avoidIds), a = pickHalf(tg, avoid, {}, rnd);
+  Object.values(a).forEach(id => { if (RX[id].cat !== "snack") avoid.add(id); });
+  // second half: new mains + breakfast, and cuisines different from the first half's mains
+  let b = null, bs = Infinity;
+  for (let i = 0; i < 6; i++){
+    const cand = pickHalf(tg, avoid, {}, rnd, 4);
+    const clash = [cand.lunch, cand.dinner].filter(id => [a.lunch, a.dinner].some(x => RX[x].cuisine === RX[id].cuisine)).length;
+    const s = scoreHalf(cand, tg) + clash * 50 + [cand.lunch, cand.dinner, cand.breakfast].filter(id => [a.lunch,a.dinner,a.breakfast].includes(id)).length * 500;
+    if (s < bs){ bs = s; b = cand; }
+  }
+  return {a, b};
+}
+function swapSlot(halfPicks, slot, tg, avoidIds = [], other = {}, days = 3){
+  const avoid = new Set([...avoidIds, halfPicks[slot], ...Object.values(other).filter(id => RX[id].cat !== "snack")]);
+  const fixed = {...halfPicks}; delete fixed[slot];
+  return pickHalf(tg, avoid, fixed, Math.random, days);
+}
+// friendly grocery amount
+function amount(id, g){
+  const u = ING[id][6];
+  const grams = g >= 1000 ? `${(g/1000).toFixed(1)} kg` : `${Math.round(g/5)*5} g`;
+  if (u === "lb") return `${(Math.ceil(g/453.6*4)/4).toFixed(2).replace(/\.?0+$/,"")} lb`;
+  if (!u) return grams;
+  if (u[0] === "each"){ const n = Math.max(1, Math.ceil(g / u[1] - 0.15)); return `${n} ${n === 1 ? u[2].replace(/oes$/,"o").replace(/s$/,"") : u[2]}`; }
+  if (u[0] === "cup") return `${(Math.ceil(g/u[1]*4)/4).toString()} cups dry (${grams})`;
+  if (u[0] === "pkg"){ const n = Math.max(1, Math.ceil(g / u[1] - 0.1)); return `${grams} · ${n} × ${u[2]}`; }
+  return grams;
+}
+const SECTIONS = ["Protein","Dairy & eggs","Carbs & grains","Produce","Pantry"];
+function weekNeeds(week, tg){
+  const tot = {}, pantry = new Set(), sessions = [];
+  for (const h of HALVES){
+    const picks = week[h.key], {k} = solveHalf(picks, tg), cook = [];
+    for (const [s] of SLOTS){
+      const r = RX[picks[s]], kk = slotCat(s) === "main" ? k : 1;
+      for (const [id, g] of r.ing) tot[id] = (tot[id]||0) + g * kk * h.n;
+      (r.pantry||[]).forEach(p => pantry.add(p));
+      if (r.prep) cook.push({slot:s, r, k:kk, n:h.n});
+    }
+    sessions.push({...h, cook});
+  }
+  const groups = SECTIONS.map(sec => ({sec, items:Object.entries(tot).filter(([id]) => ING[id][5] === sec).map(([id, g]) => ({id, name:ING[id][0], amt:amount(id, g)})).sort((x,y) => x.name.localeCompare(y.name))})).filter(g => g.items.length);
+  return {groups, pantry:[...pantry].sort(), sessions};
+}
+
+/* ---------- MEAL PREP: weeks, sync, views ---------- */
+let mealView = "plan", mealWeek = null;
+const weeks = {};
+function mondayOf(ds){ const d = dow(ds); return shift(ds, d === 0 ? -6 : 1 - d); }
+function defaultWeek(){ const t = todayStr(), d = dow(t); return d === 6 || d === 0 ? mondayOf(shift(t, 2)) : mondayOf(t); }
+const weekLabel = mon => `${md(mon)} – ${md(shift(mon, 6))}`;
+const halfFor = ds => { const d = dow(ds); return d >= 1 && d <= 3 ? "a" : "b"; };
+async function getWeek(mon){
+  if (weeks[mon] !== undefined) return weeks[mon]?.data || null;
+  const local = LS.get("week:"+mon, null);
+  if (connected()){
+    try{ const r = await ghGet(`data/meals/${mon}.json`); weeks[mon] = r || null; if (r){ LS.set("week:"+mon, r.data); return r.data; } if (!local) return null; }
+    catch(e){ weeks[mon] = local ? {data:local, sha:undefined} : undefined; return local; }
+  }
+  if (local) weeks[mon] = {data:local, sha:weeks[mon]?.sha};
+  return local;
+}
+async function putWeek(mon, data){
+  data.updated = new Date().toISOString();
+  LS.set("week:"+mon, data);
+  weeks[mon] = {data, sha:weeks[mon]?.sha};
+  if (!connected()) return;
+  try{
+    let sha = weeks[mon].sha;
+    if (sha === undefined){ const r = await gh(`data/meals/${mon}.json`); sha = r ? r.sha : null; }
+    try{ weeks[mon].sha = await ghPut(`data/meals/${mon}.json`, data, sha, `meal plan ${mon}`); }
+    catch(e){ const r = await gh(`data/meals/${mon}.json`); weeks[mon].sha = await ghPut(`data/meals/${mon}.json`, data, r ? r.sha : null, `meal plan ${mon}`); }
+  }catch(e){ toast("Plan saved on phone, will sync later"); }
+}
+async function recentIds(mon){
+  const prev = await Promise.all([shift(mon,-7), shift(mon,-14)].map(getWeek));
+  return prev.filter(Boolean).flatMap(w => [...Object.values(w.a||{}), ...Object.values(w.b||{})]);
+}
+async function ensureWeek(mon, fresh = false){
+  let w = fresh ? null : await getWeek(mon);
+  if (!w){
+    const g = generateWeek(targets, await recentIds(mon));
+    w = {week:mon, a:g.a, b:g.b, created:new Date().toISOString()};
+    await putWeek(mon, w);
+  }
+  return w;
+}
+function servingMacros(r, k){ const m = macros(r, k); return {cal:Math.round(m.cal), p:Math.round(m.p), c:Math.round(m.c), f:Math.round(m.f)}; }
+function slotMeal(w, half, slot){
+  const r = RX[w[half][slot]], {k} = solveHalf(w[half], targets), kk = slotCat(slot) === "main" ? k : 1;
+  return {r, k:kk, m:servingMacros(r, kk)};
+}
+const oneServing = (id, g) => { const u = ING[id][6]; return Array.isArray(u) && u[0] === "each" ? amount(id, g) : `${Math.round(g/5)*5 || Math.round(g)} g`; };
+const ingLine = (r, k, n = 1) => r.ing.map(([id, g]) => `${esc(ING[id][0])} <b>${n > 1 ? amount(id, g*k*n) : oneServing(id, g*k)}</b>`).join("<br>");
+const mtxt = m => `${fmt(m.cal)} kcal · ${m.p}p · ${m.c}c · ${m.f}f`;
+
+/* Nutrition tab: meal prep card + today's planned meals */
+async function renderMealHooks(){
+  const mon = mondayOf(curDate), w = await getWeek(mon);
+  const card = $("#mealsCard"), chips = $("#planChips");
+  if (!w){
+    const up = defaultWeek(), uw = up !== mon ? await getWeek(up) : null;
+    card.innerHTML = `<div class="coachHead" style="flex:1"><div class="coachIcon">${icon("restaurant-outline")}</div><div class="t"><b>${uw ? "Next week's plan is ready" : "Build your meal prep"}</b><span>${uw ? weekLabel(up) + " · tap for groceries and prep" : "Meals, groceries and prep, all at your targets"}</span></div></div>${icon("chevron-forward")}`;
+    chips.innerHTML = `<div class="chip" style="color:var(--mute)">No plan for this week<small>open Meal Prep to make one</small></div>`;
+    return;
+  }
+  const h = halfFor(curDate), mains = [w.a.lunch, w.a.dinner, w.b.lunch, w.b.dinner].map(id => RX[id].name);
+  card.innerHTML = `<div class="coachHead" style="flex:1"><div class="coachIcon">${icon("restaurant-outline")}</div><div class="t"><b>Meal Prep · ${weekLabel(mon)}</b><span>${esc(mains.join(" · "))}</span></div></div>${icon("chevron-forward")}`;
+  if (tab !== "nutrition") return;
+  chips.innerHTML = SLOTS.map(([s, lbl]) => { const {r, m} = slotMeal(w, h, s), on = day.food.some(f => f.name === r.name);
+    return `<button class="chip ${on ? "on" : ""}" data-plan="${s}">${on ? icon("checkmark")+" " : ""}${esc(r.name)}<small>${lbl} · ${fmt(m.cal)} kcal · ${m.p}g</small></button>`; }).join("");
+}
+$("#planChips").onclick = async e => {
+  const b = e.target.closest("[data-plan]"); if (!b) return;
+  const w = await getWeek(mondayOf(curDate)); if (!w) return;
+  const {r, m} = slotMeal(w, halfFor(curDate), b.dataset.plan);
+  if (day.food.some(f => f.name === r.name) && !confirm(`${r.name} is already logged today. Log it again?`)) return;
+  addFood({name:r.name, ...m});
+};
+
+/* Meal Prep page */
+async function renderMeals(){
+  if (!mealWeek) mealWeek = defaultWeek();
+  const thisMon = mondayOf(todayStr()), nextMon = shift(thisMon, 7);
+  $("#mealWeeks").innerHTML = [[thisMon, "This week"], [nextMon, "Next week"]].map(([m, l]) => `<button class="chip ${m === mealWeek ? "on" : ""}" data-mweek="${m}">${l}<small>${weekLabel(m)}</small></button>`).join("");
+  $("#mealViews").innerHTML = [["plan","Plan"],["grocery","Groceries"],["prep","Prep"],["recipes","Recipes"]].map(([v, l]) => `<button class="chip ${v === mealView ? "on" : ""}" data-mview="${v}">${l}</button>`).join("");
+  $("#mealTargets").innerHTML = `${fmt(targets.cal)} kcal · ${targets.p}g protein · ${targets.c}g carbs · ${targets.f}g fat${targets.source === "review" ? `<br><span style="color:var(--mint)">Auto-updated by your Sunday review${targets.updated ? " · " + md(targets.updated.slice(0,10)) : ""}</span>` : ""}`;
+  const body = $("#mealsBody");
+  if (mealView === "recipes"){ body.innerHTML = recipesView(); return; }
+  body.innerHTML = `<div class="card emptyCard">${icon("restaurant-outline")}<div class="emptyHint">Building your plan…</div></div>`;
+  const mon = mealWeek, w = await ensureWeek(mon);
+  if (mon !== mealWeek || tab !== "meals") return;
+  body.innerHTML = mealView === "plan" ? planView(w) : mealView === "grocery" ? groceryView(w, mon) : prepView(w);
+}
+function planView(w){
+  return HALVES.map(h => {
+    const {day:t} = solveHalf(w[h.key], targets);
+    return `<div class="sectionTitle">${h.label} <span>prep ${h.prepDay}</span></div><div class="card">` +
+      SLOTS.map(([s, lbl]) => { const {r, k, m} = slotMeal(w, h.key, s);
+        return `<div class="mealRow"><div class="mealTop"><button class="grow mealName" data-open="${h.key}:${s}"><span class="slot">${lbl}${r.cuisine !== "Snack" && r.cuisine !== "Classic" ? " · " + r.cuisine : ""}</span><b>${esc(r.name)}</b><span class="mt">${mtxt(m)}</span></button>
+          <button class="mIcon" data-swap="${h.key}:${s}" aria-label="Swap">${icon("swap-horizontal-outline")}</button></div>
+          <div class="mealMore hide" id="more-${h.key}-${s}"><div class="mIng">${ingLine(r, k)}${(r.pantry||[]).length ? `<br><span>+ ${esc(r.pantry.join(", "))}</span>` : ""}</div><ol class="mSteps">${r.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div></div>`; }).join("") +
+      `<div class="dayTotal"><span>Daily total</span><b>${fmt(t.cal)} kcal · ${Math.round(t.p)}p · ${Math.round(t.c)}c · ${Math.round(t.f)}f</b></div></div>`;
+  }).join("") + `<button class="btnSecondary" id="mealRegen" style="margin-bottom:22px">${icon("sparkles-outline")}New plan for this week</button>`;
+}
+function groceryView(w, mon){
+  const n = weekNeeds(w, targets), got = LS.get("groc:"+mon, {});
+  const left = n.groups.reduce((c, g) => c + g.items.filter(i => !got[i.id]).length, 0);
+  return `<div class="sectionTitle">Grocery list <span>${left ? left + " left" : "all set"}</span></div>` +
+    n.groups.map(g => `<div class="card"><div class="previewTitle">${g.sec}</div>${g.items.map(i => `<label class="gItem ${got[i.id] ? "got" : ""}"><input type="checkbox" data-groc="${i.id}" ${got[i.id] ? "checked" : ""}><span class="grow">${esc(i.name)}</span><b>${esc(i.amt)}</b></label>`).join("")}</div>`).join("") +
+    (n.pantry.length ? `<div class="card"><div class="previewTitle">Spices & extras</div><div class="cardSub">${esc(n.pantry.join(" · "))}</div></div>` : "") +
+    `<p style="color:var(--dim);font-size:12px;padding:0 4px 20px">Covers all 7 days. Meat is raw weight, rice is dry weight.</p>`;
+}
+function prepView(w){
+  const n = weekNeeds(w, targets);
+  return n.sessions.map(s => {
+    const fresh = SLOTS.map(([sl]) => RX[w[s.key][sl]]).filter(r => !r.prep);
+    return `<div class="sectionTitle">${s.prepDay} prep <span>covers ${s.label}</span></div>` +
+      s.cook.map(c => `<div class="card"><div class="mealTop" style="margin-bottom:8px"><div class="grow"><span class="slot">${SLOTS.find(x => x[0] === c.slot)[1]} · ${c.n} containers</span><b style="display:block;font-size:16px">${esc(c.r.name)}</b></div></div>
+        <div class="mIng">${ingLine(c.r, c.k, c.n)}${(c.r.pantry||[]).length ? `<br><span>+ ${esc(c.r.pantry.join(", "))}</span>` : ""}</div>
+        <ol class="mSteps">${c.r.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+        <div class="cardSub">Split evenly into ${c.n} ${slotCat(c.slot) === "snack" ? "portions" : "containers"}${c.r.keep ? `. Keeps ${c.r.keep} days` : ""}.</div></div>`).join("") +
+      (fresh.length ? `<div class="card"><div class="previewTitle">Make fresh / grab</div><div class="cardSub">${fresh.map(r => esc(r.name)).join(" · ")}</div></div>` : "");
+  }).join("");
+}
+function recipesView(){
+  return [["breakfast","Breakfasts"],["main","Lunch & dinner"],["snack","Snacks"]].map(([cat, l]) => `<div class="sectionTitle">${l} <span>${RECIPES.filter(r => r.cat === cat).length}</span></div><div class="card">` +
+    RECIPES.filter(r => r.cat === cat).map(r => { const m = servingMacros(r, 1);
+      return `<div class="mealRow"><button class="grow mealName" data-open="rx:${r.id}"><span class="slot">${r.cuisine}${r.prep ? " · preps well" : ""}</span><b>${esc(r.name)}</b><span class="mt">${mtxt(m)}</span></button>
+        <div class="mealMore hide" id="more-rx-${r.id}"><div class="mIng">${ingLine(r, 1)}${(r.pantry||[]).length ? `<br><span>+ ${esc(r.pantry.join(", "))}</span>` : ""}</div><ol class="mSteps">${r.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div></div>`; }).join("") + `</div>`).join("") +
+    `<p style="color:var(--dim);font-size:12px;padding:0 4px 20px">Base portions shown. In your plan, lunch and dinner portions scale to hit your calorie target.</p>`;
+}
+$("#tab-meals").addEventListener("click", async e => {
+  const t = e.target.closest("button")?.dataset || {};
+  if (t.mweek){ mealWeek = t.mweek; renderMeals(); return; }
+  if (t.mview){ mealView = t.mview; renderMeals(); return; }
+  if (t.open){ const el = document.getElementById("more-" + t.open.replace(":", "-")); if (el) el.classList.toggle("hide"); return; }
+  if (t.swap){
+    const [h, s] = t.swap.split(":"), mon = mealWeek, w = await ensureWeek(mon);
+    const other = w[h === "a" ? "b" : "a"];
+    w[h] = swapSlot(w[h], s, targets, await recentIds(mon), other, h === "a" ? 3 : 4);
+    await putWeek(mon, w); renderMeals(); toast(`Swapped in ${RX[w[h][s]].name}`); return;
+  }
+  if (e.target.closest("#mealRegen")){
+    if (!confirm("Make a brand new plan for this week? Your grocery checklist resets.")) return;
+    LS.set("groc:"+mealWeek, {}); await ensureWeek(mealWeek, true); renderMeals(); toast("New plan ready");
+  }
+});
+$("#tab-meals").addEventListener("change", e => {
+  const id = e.target.dataset.groc; if (!id) return;
+  const got = LS.get("groc:"+mealWeek, {}); if (e.target.checked) got[id] = 1; else delete got[id];
+  LS.set("groc:"+mealWeek, got); e.target.closest(".gItem").classList.toggle("got", e.target.checked);
+});
+
+/* targets: synced through data/targets.json so the Sunday review can change them */
+let targetsSha = undefined;
+async function loadTargets(){
+  if (!connected()) return;
+  try{
+    const r = await ghGet("data/targets.json");
+    if (r){ targetsSha = r.sha; const d = r.data;
+      if (d.cal){ targets = {cal:+d.cal, p:+d.p || targets.p, c:+d.c || targets.c, f:+d.f || targets.f, source:d.source, updated:d.updated}; LS.set("targets", targets); } }
+    else targetsSha = null;
+  }catch(e){}
+}
+async function saveTargets(){
+  targets.source = "app"; targets.updated = new Date().toISOString(); LS.set("targets", targets);
+  if (!connected()) return;
+  const body = {cal:targets.cal, p:targets.p, c:targets.c, f:targets.f, source:"app", updated:targets.updated};
+  try{ targetsSha = await ghPut("data/targets.json", body, targetsSha || null, "update nutrition targets"); }
+  catch(e){ try{ const r = await gh("data/targets.json"); targetsSha = await ghPut("data/targets.json", body, r ? r.sha : null, "update nutrition targets"); }catch(_){} }
+}
 
 /* ---------- BODY ---------- */
 async function renderBody(){
@@ -900,13 +1379,13 @@ $("#sSave").onclick = async () => {
   cfg.repo = cleanRepo($("#sRepo").value); const tk = cleanToken($("#sToken").value); if (tk) cfg.token = tk; LS.set("cfg", cfg);
   const b = $("#connBox"); b.className = "statusBox"; b.textContent = "Connecting…";
   const r = await testConnection(); connMsg(r);
-  if (r.ok){ setSync("synced", "ok"); $("#sToken").value = ""; await loadIndex(); await loadFoods(); await loadPlan(); await flushDirty(); await openDate(curDate); toast("Connected"); }
+  if (r.ok){ setSync("synced", "ok"); $("#sToken").value = ""; await loadIndex(); await loadFoods(); await loadPlan(); await loadTargets(); await flushDirty(); await openDate(curDate); toast("Connected"); }
   else setSync("not connected", "err");
 };
 $("#tSave").onclick = () => {
   cfg.name = $("#sName").value.trim() || cfg.name; LS.set("cfg", cfg);
   targets = {cal:num($("#tCal").value)||2400, p:num($("#tP").value)||180, c:num($("#tC").value)||255, f:num($("#tF").value)||70};
-  LS.set("targets", targets); renderProfile(); toast("Profile saved");
+  saveTargets(); renderProfile(); toast("Profile saved");
 };
 
 /* ---------- NOTIFICATIONS ---------- */
@@ -974,11 +1453,11 @@ $("#nTest").onclick = async () => {
 /* ---------- NAV ---------- */
 function showTab(t){
   tab = t;
-  $$("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === (t === "coach" ? "home" : t)));
+  $$("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === (t === "coach" ? "home" : t === "meals" ? "nutrition" : t)));
   $$("main > section").forEach(s => s.classList.toggle("hide", s.id !== "tab-"+t));
   window.scrollTo({top:0}); render();
 }
-function render(){ if (day){ renderDatebars(); ({home:renderHome, coach:renderCoach, workout:renderWorkout, nutrition:renderNutrition, body:renderBody, profile:renderProfile})[tab](); } }
+function render(){ if (day){ renderDatebars(); ({home:renderHome, coach:renderCoach, workout:renderWorkout, nutrition:renderNutrition, body:renderBody, profile:renderProfile, meals:renderMeals})[tab](); } }
 $$("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 async function openDate(ds){
   if (saveTimer){ clearTimeout(saveTimer); saveTimer = null; await saveNow(curDate); }
@@ -994,11 +1473,11 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   if (connected()){
     setSync("loading", "pending");
     const r = await testConnection();
-    if (r.ok){ await Promise.all([loadIndex(), loadFoods(), loadPlan()]); flushDirty(); setSync("synced", "ok"); }
+    if (r.ok){ await Promise.all([loadIndex(), loadFoods(), loadPlan(), loadTargets()]); flushDirty(); setSync("synced", "ok"); }
     else { setSync("not connected", "err"); connMsg(r); }
   } else setSync("not connected", "err");
   await openDate(curDate);
-  const hashTab = () => { const h = location.hash.slice(1); if (["body","coach"].includes(h)) showTab(h); };
+  const hashTab = () => { const h = location.hash.slice(1); if (["body","coach","meals"].includes(h)) showTab(h); };
   if (!connected()) showTab("profile"); else hashTab();
   window.addEventListener("hashchange", hashTab);
   if (connected()){ await Promise.all(Array.from({length:13}, (_,i) => getDay(shift(curDate, -1-i)))); render(); }

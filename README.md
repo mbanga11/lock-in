@@ -10,7 +10,17 @@ A mobile-first tracker for food, lifting, body stats and cardio, hosted on GitHu
 ```
 data/days/YYYY-MM-DD.json   one file per day
 data/foods.json             saved favorite foods
+data/targets.json           daily calorie/macro targets (the app and the Sunday review both write it)
+data/meals/YYYY-MM-DD.json  weekly meal prep plan, keyed by the Monday it starts
 ```
+
+## Meal prep
+
+Nutrition → Meal Prep builds a week of home-cooked meals from the built-in recipe library
+(breakfasts, lunch/dinner mains, snacks). Lunch and dinner portions scale so each day lands on
+the calorie target, so when `data/targets.json` changes, the plan, groceries and prep amounts
+rebalance on their own. Mon-Wed is prepped Sunday, Thu-Sun on Wednesday, and recipes from the
+last 2 weeks are skipped.
 
 Day file:
 
