@@ -1,4 +1,4 @@
-# Lock In
+# Train & Track (web)
 
 A mobile-first tracker for food, lifting, body stats and cardio, hosted on GitHub Pages.
 

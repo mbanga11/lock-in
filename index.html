@@ -6,11 +6,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Lock In">
+<meta name="apple-mobile-web-app-title" content="Train & Track">
 <meta name="theme-color" content="#0B1F3A">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon.png">
-<title>Lock In</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon.png">
+<title>Train &amp; Track</title>
 <style>
 :root{
   --bg:#0B1F3A;--card:#132D4E;--inner:#1E3A5F;--line:#1E3A5F;
@@ -366,7 +367,7 @@ nav button.on{color:var(--mint)}
 <!-- PROFILE -->
 <section id="tab-profile" class="hide">
   <h1 class="screenTitle">Profile</h1>
-  <div class="profileTop"><div class="avatar" id="pAvatar">M</div><b id="pName">Manraj</b><span>Lean &amp; athletic · Lock In</span></div>
+  <div class="profileTop"><div class="avatar" id="pAvatar">M</div><b id="pName">Manraj</b><span>Lean &amp; athletic · Train &amp; Track</span></div>
   <div class="sectionTitle">Personal</div>
   <div class="card stack"><div class="field"><label>First name</label><input id="sName" autocapitalize="words"></div></div>
   <div class="sectionTitle">Nutrition Targets</div>
@@ -937,14 +938,14 @@ $("#nGen").onclick = async () => {
 };
 $("#nCopy").onclick = async () => { try{ await navigator.clipboard.writeText($("#nPriv").value); toast("Key copied"); }catch(e){ $("#nPriv").select(); document.execCommand("copy"); toast("Key copied"); } };
 async function renderNotif(){
-  if (!pushOK()){ nMsg(isIOS && !standalone() ? "Open Lock In from your Home Screen icon to turn this on. Safari tabs can't get notifications." : "This browser can't do push notifications.", "err"); $("#nOn").classList.add("hide"); return; }
+  if (!pushOK()){ nMsg(isIOS && !standalone() ? "Open Train & Track from your Home Screen icon to turn this on. Safari tabs can't get notifications." : "This browser can't do push notifications.", "err"); $("#nOn").classList.add("hide"); return; }
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = reg && await reg.pushManager.getSubscription();
   const on = sub && Notification.permission === "granted" && LS.get("pushSaved", false);
   $("#nKeyStep").classList.toggle("hide", !!on);
   $("#nOn").classList.toggle("hide", !!on); $("#nTest").classList.toggle("hide", !on);
   if (on) nMsg("On for this device.", "ok");
-  else if (Notification.permission === "denied") nMsg("Notifications are blocked. Turn them on in iPhone Settings → Notifications → Lock In.", "err");
+  else if (Notification.permission === "denied") nMsg("Notifications are blocked. Turn them on in iPhone Settings → Notifications → Train & Track.", "err");
   else nMsg("Off.");
 }
 async function putFile(path, data, msg){
